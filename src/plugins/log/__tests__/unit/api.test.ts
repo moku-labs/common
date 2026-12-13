@@ -62,6 +62,48 @@ describe("log api", () => {
     expect(data.error.stack).toBe(err.stack);
   });
 
+  // Bug: a wasm RuntimeError wrapped by the engine reached the log as message and stack only, without its name or
+  // the original error kept as its cause.
+  it("error() keeps the error's name and its cause chain, an Error cause recorded the same way", () => {
+    const { state, api } = setup();
+    const root = new TypeError("bad value");
+    const wrapped = new Error("layout failed", { cause: root });
+    wrapped.name = "LayoutError";
+    api.error("ui:root-failed", { root: "Pass" }, wrapped);
+
+    const data = (state.entries[0] as LogEntry).data;
+    expect(data).toEqual({
+      root: "Pass",
+      error: {
+        name: "LayoutError",
+        message: "layout failed",
+        stack: wrapped.stack,
+        cause: { name: "TypeError", message: "bad value", stack: root.stack }
+      }
+    });
+  });
+
+  // Bug: an error whose cause points back at itself makes the logger loop forever.
+  it("error() keeps a non-Error cause as it is and stops a cause cycle", () => {
+    const { state, api } = setup();
+    const looped = new Error("loop");
+    looped.cause = looped;
+    api.error("a:cycle", undefined, looped);
+    api.error("a:code", undefined, new Error("refused", { cause: { code: 7 } }));
+
+    const [cycle, code] = state.entries.map(
+      entry => (entry.data as { error: Record<string, unknown> }).error
+    );
+    let depth = 0;
+    let link: Record<string, unknown> | undefined = cycle;
+    while (link?.cause !== undefined) {
+      link = link.cause as Record<string, unknown>;
+      depth += 1;
+    }
+    expect(depth).toBe(4);
+    expect(code?.cause).toEqual({ code: 7 });
+  });
+
   it("error() with non-object data + Error yields { error: {...} } without throwing", () => {
     const { state, api } = setup();
     const err = new Error("kaboom");

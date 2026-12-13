@@ -127,7 +127,7 @@ export type LogApi = {
    */
   warn(event: string, data?: unknown): void;
   /**
-   * Append an `error` entry. When `error` is provided, its `message`/`stack` are
+   * Append an `error` entry. When `error` is provided, its `name`/`message`/`stack` (and `cause`, an Error cause recorded the same way) are
    * merged into `data` under an `error` key; otherwise `data` is recorded as-is.
    *
    * @param event - Event identifier (convention: `domain:action`).

@@ -72,8 +72,38 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** How many causes deep an error is recorded: an error whose cause points back at it stops here. */
+const CAUSE_DEPTH = 4;
+
 /**
- * Merge an `Error`'s `message`/`stack` into `data` under an `error` key. The
+ * Record an `Error` as plain fields: its `name`, `message` and `stack`, and its
+ * `cause` when it has one. A cause that is an `Error` is recorded the same way,
+ * up to {@link CAUSE_DEPTH} levels; any other cause is kept as it is.
+ *
+ * @param error - The error.
+ * @param depth - How many causes deep this error sits.
+ * @returns The record.
+ * @example
+ * ```ts
+ * errorRecord(new TypeError("bad"), 0); // { name: "TypeError", message: "bad", stack: "TypeError: bad\n    at ..." }
+ * ```
+ */
+function errorRecord(error: Error, depth: number): Record<string, unknown> {
+  const record: Record<string, unknown> = {
+    name: error.name,
+    message: error.message,
+    stack: error.stack
+  };
+
+  if (error.cause === undefined || depth >= CAUSE_DEPTH) return record;
+
+  record.cause = error.cause instanceof Error ? errorRecord(error.cause, depth + 1) : error.cause;
+
+  return record;
+}
+
+/**
+ * Merge an `Error`'s `name`/`message`/`stack`/`cause` into `data` under an `error` key. The
  * `error` field is always preserved; only a plain object `data` contributes its
  * keys. Non-plain-object `data` (arrays and primitives) is replaced by `{}` —
  * its original value is not retained — so the merge target is always a record.
@@ -84,12 +114,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * @example
  * ```ts
  * mergeError({ target: "cf" }, new Error("boom"));
- * // { target: "cf", error: { message: "boom", stack: "..." } }
+ * // { target: "cf", error: { name: "Error", message: "boom", stack: "..." } }
  * ```
  */
 function mergeError(data: unknown, error: Error): Record<string, unknown> {
   const base = isPlainObject(data) ? data : {};
-  return { ...base, error: { message: error.message, stack: error.stack } };
+  return { ...base, error: errorRecord(error, 0) };
 }
 
 /**

@@ -44,7 +44,7 @@ Reachable as `ctx.log.<method>()` (every regular plugin) and `app.log.<method>()
 | `info` | `(event: string, data?: unknown) => void` | Append an `info` entry and fan out to every sink. |
 | `debug` | `(event: string, data?: unknown) => void` | Append a `debug` entry. |
 | `warn` | `(event: string, data?: unknown) => void` | Append a `warn` entry. |
-| `error` | `(event: string, data?: unknown, error?: Error) => void` | Append an `error` entry. When `error` is supplied, its `message`/`stack` are merged into `data` under an `error` key (existing keys preserved; non-plain-object `data` is coerced to `{}` first, dropping its original value). |
+| `error` | `(event: string, data?: unknown, error?: Error) => void` | Append an `error` entry. When `error` is supplied, its `name`/`message`/`stack` and `cause` (an Error cause recorded the same way, 4 levels at most) are merged into `data` under an `error` key (existing keys preserved; non-plain-object `data` is coerced to `{}` first, dropping its original value). |
 | `trace` | `() => readonly LogEntry[]` | Return a **frozen snapshot** of the entries the trace holds, oldest first: the newest 1000 to 2000. The same snapshot until the next entry or `reset()`. |
 | `expect` | `() => ExpectChain` | Return a fluent assertion chain bound to the **live** entries array. |
 | `addSink` | `(sink: LogSink) => void` | Register an additional `LogSink` at runtime (the file/JSON seam). |
