@@ -22,6 +22,17 @@ const TRACE_KEPT = 1000;
 /** Entries the trace holds at most: at this length the oldest are dropped down to {@link TRACE_KEPT}. */
 const TRACE_HELD = 2 * TRACE_KEPT;
 
+/** How many causes deep an error is recorded: an error whose cause points back at it stops here. */
+const CAUSE_DEPTH = 4;
+
+/** An `Error` as the plain fields an `error` entry records; `cause` only when the error has one. */
+type ErrorRecord = {
+  name: string;
+  message: string;
+  stack: string | undefined;
+  cause?: ErrorRecord | unknown;
+};
+
 /** Core-plugin context surface available to the log API factory. */
 type LogContext = {
   readonly config: Readonly<LogConfig>;
@@ -72,13 +83,34 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** How many causes deep an error is recorded: an error whose cause points back at it stops here. */
-const CAUSE_DEPTH = 4;
+/**
+ * A cause that is not an `Error`, as a value of its own: a primitive as it is, anything else as a JSON copy, so a
+ * later change of the object does not reach the entry and a sink that writes JSON never meets a cycle. A value with
+ * no JSON form becomes its string.
+ *
+ * @param cause - The cause.
+ * @returns The value recorded.
+ * @example
+ * ```ts
+ * causeValue({ code: 7 }); // { code: 7 }, a copy
+ * causeValue(404); // 404
+ * ```
+ */
+function causeValue(cause: unknown): unknown {
+  if (cause === null || typeof cause !== "object") return cause;
+
+  try {
+    // eslint-disable-next-line unicorn/prefer-structured-clone -- the copy must be JSON: structuredClone keeps a cycle.
+    return JSON.parse(JSON.stringify(cause)) as unknown;
+  } catch {
+    return String(cause);
+  }
+}
 
 /**
  * Record an `Error` as plain fields: its `name`, `message` and `stack`, and its
  * `cause` when it has one. A cause that is an `Error` is recorded the same way,
- * up to {@link CAUSE_DEPTH} levels; any other cause is kept as it is.
+ * up to {@link CAUSE_DEPTH} levels; any other cause through {@link causeValue}.
  *
  * @param error - The error.
  * @param depth - How many causes deep this error sits.
@@ -88,16 +120,13 @@ const CAUSE_DEPTH = 4;
  * errorRecord(new TypeError("bad"), 0); // { name: "TypeError", message: "bad", stack: "TypeError: bad\n    at ..." }
  * ```
  */
-function errorRecord(error: Error, depth: number): Record<string, unknown> {
-  const record: Record<string, unknown> = {
-    name: error.name,
-    message: error.message,
-    stack: error.stack
-  };
+function errorRecord(error: Error, depth: number): ErrorRecord {
+  const record: ErrorRecord = { name: error.name, message: error.message, stack: error.stack };
 
   if (error.cause === undefined || depth >= CAUSE_DEPTH) return record;
 
-  record.cause = error.cause instanceof Error ? errorRecord(error.cause, depth + 1) : error.cause;
+  record.cause =
+    error.cause instanceof Error ? errorRecord(error.cause, depth + 1) : causeValue(error.cause);
 
   return record;
 }
@@ -176,9 +205,9 @@ export function createLogApi(ctx: LogContext): LogApi {
       append(state, "warn", event, data);
     },
     /**
-     * Append an `error` entry. When `error` is provided, its `message`/`stack`
-     * are merged into `data` under an `error` key (existing keys preserved);
-     * otherwise `data` is recorded as-is.
+     * Append an `error` entry. When `error` is provided, its `name`/`message`/`stack`
+     * and `cause` are merged into `data` under an `error` key (existing keys
+     * preserved); otherwise `data` is recorded as-is.
      *
      * @param event - Event identifier (convention: `domain:action`).
      * @param data - Optional structured payload.

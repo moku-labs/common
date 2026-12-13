@@ -127,8 +127,11 @@ export type LogApi = {
    */
   warn(event: string, data?: unknown): void;
   /**
-   * Append an `error` entry. When `error` is provided, its `name`/`message`/`stack` (and `cause`, an Error cause recorded the same way) are
-   * merged into `data` under an `error` key; otherwise `data` is recorded as-is.
+   * Append an `error` entry. When `error` is provided, its `name`, `message`,
+   * `stack` and `cause` are merged into `data` under an `error` key; otherwise
+   * `data` is recorded as-is. An `Error` cause is recorded the same way, 4 levels
+   * at most; any other cause as a copy (a primitive as it is, an object through
+   * JSON, a value with no JSON form as its string).
    *
    * @param event - Event identifier (convention: `domain:action`).
    * @param data - Optional structured payload.

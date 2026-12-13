@@ -44,7 +44,7 @@ Reachable as `ctx.log.<method>()` (every regular plugin) and `app.log.<method>()
 | `info` | `(event: string, data?: unknown) => void` | Append an `info` entry and fan out to every sink. |
 | `debug` | `(event: string, data?: unknown) => void` | Append a `debug` entry. |
 | `warn` | `(event: string, data?: unknown) => void` | Append a `warn` entry. |
-| `error` | `(event: string, data?: unknown, error?: Error) => void` | Append an `error` entry. When `error` is supplied, its `name`/`message`/`stack` and `cause` (an Error cause recorded the same way, 4 levels at most) are merged into `data` under an `error` key (existing keys preserved; non-plain-object `data` is coerced to `{}` first, dropping its original value). |
+| `error` | `(event: string, data?: unknown, error?: Error) => void` | Append an `error` entry. When `error` is supplied, its `name`/`message`/`stack` and `cause` (an Error cause recorded the same way, 4 levels at most; any other cause as a JSON copy, or its string when it has no JSON form) are merged into `data` under an `error` key (existing keys preserved; non-plain-object `data` is coerced to `{}` first, dropping its original value). |
 | `trace` | `() => readonly LogEntry[]` | Return a **frozen snapshot** of the entries the trace holds, oldest first: the newest 1000 to 2000. The same snapshot until the next entry or `reset()`. |
 | `expect` | `() => ExpectChain` | Return a fluent assertion chain bound to the **live** entries array. |
 | `addSink` | `(sink: LogSink) => void` | Register an additional `LogSink` at runtime (the file/JSON seam). |
@@ -114,7 +114,7 @@ The console sink routes by channel: `error` → `console.error`, `warn` → `con
 |---|---|
 | `index.ts` | Plugin wiring — `createCorePlugin("log", { config, createState, api, onInit })`; default config `{ mode: "production" }`. |
 | `types.ts` | Type surface — `LogConfig`, `LogLevel`, `LogEntry`, `LogSink`, `ExpectChain`, `LogState`, `LogApi`. |
-| `api.ts` | `createLogApi` — leveled loggers over a shared `append`, the frozen `trace()`, the live `expect()`, `addSink`, `reset`; plus the internal `mergeError` helper. |
+| `api.ts` | `createLogApi` — leveled loggers over a shared `append`, the frozen `trace()`, the live `expect()`, `addSink`, `reset`; plus the internal `mergeError`, `errorRecord` and `causeValue` helpers. |
 | `expect.ts` | The assertion DSL — `createExpectChain`, the `matchesPartial` subset matcher, and the named `LogExpectAssertionError`. |
 | `sinks.ts` | Output sinks — the built-in `consoleSink(minLevel)` and the `installDefaultSinks` onInit helper. |
 | `state.ts` | `createLogState` — fresh `{ entries: [], sinks: [] }` per construction. |

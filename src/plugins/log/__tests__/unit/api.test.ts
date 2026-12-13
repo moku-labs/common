@@ -50,7 +50,7 @@ describe("log api", () => {
     expect(order).toEqual(["first:fan:out", "second:fan:out"]);
   });
 
-  it("error() merges { error: { message, stack } } into object data, preserving keys", () => {
+  it("error() merges { error: { name, message, stack } } into object data, preserving keys", () => {
     const { state, api } = setup();
     const err = new Error("boom");
     api.error("deploy:failed", { target: "cloudflare-pages" }, err);
@@ -84,24 +84,34 @@ describe("log api", () => {
   });
 
   // Bug: an error whose cause points back at itself makes the logger loop forever.
-  it("error() keeps a non-Error cause as it is and stops a cause cycle", () => {
+  it("error() records a cause chain 4 causes deep and no deeper", () => {
     const { state, api } = setup();
     const looped = new Error("loop");
     looped.cause = looped;
     api.error("a:cycle", undefined, looped);
-    api.error("a:code", undefined, new Error("refused", { cause: { code: 7 } }));
 
-    const [cycle, code] = state.entries.map(
-      entry => (entry.data as { error: Record<string, unknown> }).error
+    const link = { name: "Error", message: "loop", stack: looped.stack };
+    expect((state.entries[0] as LogEntry).data).toEqual({
+      error: { ...link, cause: { ...link, cause: { ...link, cause: { ...link, cause: link } } } }
+    });
+  });
+
+  // Bug: a cause object kept by reference changes the entry after the fact, and a cyclic one breaks a JSON sink.
+  it("error() records a non-Error cause as a copy, and a cause with no JSON form as its string", () => {
+    const { state, api } = setup();
+    const code = { code: 7 };
+    const cyclic: { self?: unknown } = {};
+    cyclic.self = cyclic;
+    api.error("a:code", undefined, new Error("refused", { cause: code }));
+    api.error("a:cyclic", undefined, new Error("odd", { cause: cyclic }));
+    code.code = 8;
+
+    const [first, second] = state.entries.map(
+      entry => (entry.data as { error: { cause?: unknown } }).error.cause
     );
-    let depth = 0;
-    let link: Record<string, unknown> | undefined = cycle;
-    while (link?.cause !== undefined) {
-      link = link.cause as Record<string, unknown>;
-      depth += 1;
-    }
-    expect(depth).toBe(4);
-    expect(code?.cause).toEqual({ code: 7 });
+    expect(first).toEqual({ code: 7 });
+    expect(second).toBe("[object Object]");
+    expect(() => JSON.stringify(state.entries)).not.toThrow();
   });
 
   it("error() with non-object data + Error yields { error: {...} } without throwing", () => {
