@@ -30,7 +30,8 @@ type ErrorRecord = {
   name: string;
   message: string;
   stack: string | undefined;
-  cause?: ErrorRecord | unknown;
+  /** An `ErrorRecord` for an `Error` cause, else what `causeValue` made of it. */
+  cause?: unknown;
 };
 
 /** Core-plugin context surface available to the log API factory. */
