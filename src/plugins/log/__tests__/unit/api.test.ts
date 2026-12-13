@@ -50,7 +50,7 @@ describe("log api", () => {
     expect(order).toEqual(["first:fan:out", "second:fan:out"]);
   });
 
-  it("error() merges { error: { message, stack } } into object data, preserving keys", () => {
+  it("error() merges { error: { name, message, stack } } into object data, preserving keys", () => {
     const { state, api } = setup();
     const err = new Error("boom");
     api.error("deploy:failed", { target: "cloudflare-pages" }, err);
@@ -60,6 +60,58 @@ describe("log api", () => {
     expect(data.target).toBe("cloudflare-pages");
     expect(data.error.message).toBe("boom");
     expect(data.error.stack).toBe(err.stack);
+  });
+
+  // Bug: a wasm RuntimeError wrapped by the engine reached the log as message and stack only, without its name or
+  // the original error kept as its cause.
+  it("error() keeps the error's name and its cause chain, an Error cause recorded the same way", () => {
+    const { state, api } = setup();
+    const root = new TypeError("bad value");
+    const wrapped = new Error("layout failed", { cause: root });
+    wrapped.name = "LayoutError";
+    api.error("ui:root-failed", { root: "Pass" }, wrapped);
+
+    const data = (state.entries[0] as LogEntry).data;
+    expect(data).toEqual({
+      root: "Pass",
+      error: {
+        name: "LayoutError",
+        message: "layout failed",
+        stack: wrapped.stack,
+        cause: { name: "TypeError", message: "bad value", stack: root.stack }
+      }
+    });
+  });
+
+  // Bug: an error whose cause points back at itself makes the logger loop forever.
+  it("error() records a cause chain 4 causes deep and no deeper", () => {
+    const { state, api } = setup();
+    const looped = new Error("loop");
+    looped.cause = looped;
+    api.error("a:cycle", undefined, looped);
+
+    const link = { name: "Error", message: "loop", stack: looped.stack };
+    expect((state.entries[0] as LogEntry).data).toEqual({
+      error: { ...link, cause: { ...link, cause: { ...link, cause: { ...link, cause: link } } } }
+    });
+  });
+
+  // Bug: a cause object kept by reference changes the entry after the fact, and a cyclic one breaks a JSON sink.
+  it("error() records a non-Error cause as a copy, and a cause with no JSON form as its string", () => {
+    const { state, api } = setup();
+    const code = { code: 7 };
+    const cyclic: { self?: unknown } = {};
+    cyclic.self = cyclic;
+    api.error("a:code", undefined, new Error("refused", { cause: code }));
+    api.error("a:cyclic", undefined, new Error("odd", { cause: cyclic }));
+    code.code = 8;
+
+    const [first, second] = state.entries.map(
+      entry => (entry.data as { error: { cause?: unknown } }).error.cause
+    );
+    expect(first).toEqual({ code: 7 });
+    expect(second).toBe("[object Object]");
+    expect(() => JSON.stringify(state.entries)).not.toThrow();
   });
 
   it("error() with non-object data + Error yields { error: {...} } without throwing", () => {
